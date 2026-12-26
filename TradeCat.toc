@@ -1,0 +1,57 @@
+## Interface: 16001
+## Title: |cffffca72TradeCat|r
+## Notes: 手柄背包、拍卖行、邮箱和商人。按拍卖行或商人分别置灰，手动扫描并保存参考价。/tcat
+## Author: TradeCat contributors; based on Controller Companion by fitzsimmons6
+## Version: 0.1.3
+## X-License: MIT
+## IconTexture: Interface\AddOns\TradeCat\Cat.tga
+## SavedVariables: TradeCatDB, TradeCatPrices
+## SavedVariablesPerCharacter: TradeCatCharacterPrices
+## OptionalDeps: ControllerCompanion, Baganator, Auctionator
+
+Boot.lua
+Locales\enUS.lua
+Locales\zhCN.lua
+Core.lua
+Skin.lua
+Keyboard.lua
+WindowRow.lua
+WindowScale.lua
+DirectionalMenu.lua
+MailPicker.lua
+Settings.lua
+SettingsWindow.lua
+Mail.lua
+MailTree.lua
+AuctionAddon.lua
+AuctionHistory.lua
+Report.lua
+Bags\BankTransfer.lua
+Bags\BagsData.lua
+Bags\BagsLayout.lua
+Bags\BagBar.lua
+Bags\BagSort.lua
+Bags\BagsLook.lua
+Bags\BankLayout.lua
+Bags\BagsTweak.lua
+Bags\BagsInput.lua
+Bags\BagsMenu.lua
+Bags\BagsSearch.lua
+Bags\BagsContents.lua
+Bags\BagsViewer.lua
+Bags\MailAttach.lua
+Bags\Vendor.lua
+Auction\AuctionData.lua
+Auction\AuctionWindow.lua
+Auction\AuctionPopups.lua
+Auction\AuctionKeyboard.lua
+Auction\AuctionFilters.lua
+Auction\AuctionCommodity.lua
+Auction\AuctionItem.lua
+Auction\AuctionBuy.lua
+Auction\AuctionSellTab.lua
+Auction\AuctionOwn.lua
+Auction\AuctionSettings.lua
+Market.lua
+BagPrices.lua
+ScanPage.lua

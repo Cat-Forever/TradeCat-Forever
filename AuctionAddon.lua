@@ -1,0 +1,3 @@
+if select(2, ...).inactive then return end
+local _, ns = ...
+function ns.AuctionAddonEnabled() return ns.AuctionWindow ~= nil end
