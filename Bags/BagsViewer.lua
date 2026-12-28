@@ -11,8 +11,8 @@ local L = ns.L
 --   D-pad            move over the items (hold to repeat)
 --   Right stick      scroll
 --   L1 / R1          the next character of this realm
---   Search button    (the bags' one; Square too) search with the on-screen
---                    keyboard (Keyboard.lua): the text shows in the search
+--   Search button    (the bags' one; Square too) open the search editor
+--                    (Keyboard.lua): the text shows in the search
 --                    bar at the top, what doesn't match fades, as in your
 --                    bags
 --   Triangle         jump between bags and bank; with a search on, clear it
@@ -98,9 +98,8 @@ scrollBar:SetPoint("TOPLEFT", list, "TOPRIGHT", 8, 2)
 scrollBar:SetPoint("BOTTOMLEFT", list, "BOTTOMRIGHT", 8, -4)
 
 -- The search bar, where the bags have theirs: the search button's glyph,
--- then the field with what is searched for. It is a picture of a field,
--- not an edit box: the text comes from the on-screen keyboard.
-local searchBar = CreateFrame("Frame", nil, menu)
+-- then the current filter. Editing takes place in the shared search popup.
+local searchBar = CreateFrame("Button", nil, menu)
 searchBar:SetHeight(20)
 ns.CreatePill(searchBar)
 
@@ -433,7 +432,7 @@ end
 
 local function UpdateFooter()
   if Keyboard.Owner() == OWNER then
-    footer:SetPrompts({ { "PAD2", L["Close"] } }) -- the keyboard's
+    footer:SetPrompts(Keyboard.Prompts())
     return
   end
   if gear.focused then
@@ -760,26 +759,6 @@ local function SetFilter(text)
   Rebuild()
 end
 
--- A real keyboard types into the popup too: the window takes the keys
--- while it is up.
-local typing
-local function SetKeys(handler)
-  typing = handler
-  menu:EnableKeyboard(handler ~= nil)
-end
-
-menu:SetScript("OnChar", function(_, text)
-  if typing and typing.Char then
-    typing.Char(text)
-  end
-end)
-menu:SetScript("OnKeyDown", function(_, key)
-  if typing and typing.Key and not key:find("^PAD") then
-    typing.Key(key)
-  end
-end)
-menu:EnableKeyboard(false)
-
 local function OpenSearch()
   local before = filter
   HideTooltip()
@@ -792,7 +771,6 @@ local function OpenSearch()
     end,
     text = filter,
     recents = Recents(),
-    setKeys = SetKeys,
     onChange = SetFilter,
     onSearch = function(text)
       SetFilter(text)
@@ -806,6 +784,12 @@ local function OpenSearch()
   })
   UpdateFooter()
 end
+
+searchBar:SetScript("OnClick", function()
+  if Active() and not Keyboard.IsShown() then
+    OpenSearch()
+  end
+end)
 
 local function CloseSearch()
   if Keyboard.Owner() == OWNER then

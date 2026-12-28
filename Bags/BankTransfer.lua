@@ -27,14 +27,18 @@ local function BankOpen()
   return BankFrame and BankFrame:IsShown()
 end
 
+-- The game can keep the last button selected while a wheel, a search
+-- editor or the character has the input. It isn't a usable selection then.
+local function CanSelectItem()
+  return ns.UIFocused() and not (ns.AnyWheelShown and ns.AnyWheelShown())
+    and not (ns.BagsSearchActive and ns.BagsSearchActive())
+end
+
 -- The bag item Blizzard's controller selection is on, if it can be moved
 -- (nothing on the cursor, not locked): its button, bag and slot. Also for
 -- MailAttach.lua.
 function ns.SelectedBagItem()
-  -- The cursor's last button stays selected when the focus leaves the
-  -- windows: then nothing is selected for us (ns.UIFocused).
-  -- Nor under a wheel: it owns the controller, the bags' cursor rests.
-  if not ns.UIFocused() or (ns.AnyWheelShown and ns.AnyWheelShown()) then
+  if not CanSelectItem() then
     return
   end
   local button = ns.NavButton()
@@ -56,7 +60,7 @@ end
 -- The same for an item in the bank window: its button, bank bag and slot.
 -- Also for BagsMenu.lua.
 function ns.SelectedBankItem()
-  if not ns.UIFocused() or (ns.AnyWheelShown and ns.AnyWheelShown()) then
+  if not CanSelectItem() then
     return
   end
   local button = ns.NavButton()

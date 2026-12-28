@@ -61,7 +61,34 @@ function methods:GetFont() return 'font',14 end
 function methods:GetNumPoints() return 1 end
 function methods:GetFrameStrata() return 'DIALOG' end
 function methods:GetText() return self.text or '' end
-function methods:SetText(text) self.text=text end
+function methods:SetText(text)
+  self.text=text
+  if self.kind=='EditBox' then
+    self.highlighted=false
+    if self.scripts.OnTextChanged then self.scripts.OnTextChanged(self,false) end
+  end
+end
+local focus
+function GetCurrentKeyBoardFocus() return focus end
+function methods:HasFocus() return focus==self end
+function methods:SetFocus()
+  assert(self.kind=='EditBox')
+  if focus==self then return end
+  if focus then focus:ClearFocus() end
+  focus=self
+  if self.scripts.OnEditFocusGained then self.scripts.OnEditFocusGained(self) end
+end
+function methods:ClearFocus()
+  if focus~=self then return end
+  focus=nil
+  if self.scripts.OnEditFocusLost then self.scripts.OnEditFocusLost(self) end
+end
+function methods:HighlightText() self.highlighted=true end
+function methods:Insert(s) self:SetText((self.highlighted and '' or self:GetText())..s) end
+function methods:IsInIMECompositionMode() return self.composing==true end
+function methods:SetMaxBytes(n) self.maxBytes=n end
+function methods:SetMaxLetters(n) self.maxLetters=n end
+function methods:GetMaxLetters() return self.maxLetters or 0 end
 function methods:SetColorTexture(r,g,b,a) self.fill={r,g,b,a} end
 function methods:SetSize(w,h) self.width,self.height=w,h end
 function methods:GetTop() return 780 end
@@ -85,7 +112,7 @@ UIParent=CreateFrame('Frame','UIParent');UIParent:SetSize(1920,1080)
 GameTooltip=CreateFrame('GameTooltip','GameTooltip',UIParent)
 ContainerFrameCombinedBags=CreateFrame('Frame','ContainerFrameCombinedBags',UIParent)
 GamepadBagBar=CreateFrame('Frame','GamepadBagBar',UIParent)
-BagItemSearchBox=CreateFrame('Frame','BagItemSearchBox',UIParent)
+BagItemSearchBox=CreateFrame('EditBox','BagItemSearchBox',ContainerFrameCombinedBags)
 GamepadBagBar.GetBagButton=nop
 InputUtil={IsGamepadUIEnabled=function() return true end}
 function hooksecurefunc(tbl,fn,post)
@@ -138,7 +165,6 @@ CreateSettingsListSectionHeaderInitializer=setting
 CreateSettingsButtonInitializer=setting
 function C_Item.GetItemInfo() return '模拟',nil,1,1,nil,'','',nil,nil,nil,10 end
 function GetCursorInfo() end
-function methods:HasFocus() return false end
 function methods:GetStringWidth()return #tostring(self.text or "")*7 end
 function methods:SetHeight(h) self.height=h end
 

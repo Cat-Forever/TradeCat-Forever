@@ -1,13 +1,7 @@
 if select(2, ...).inactive then return end
 local _, ns = ...
 
--- Typing a search without a keyboard, for the auction house window's Buy
--- tab (AuctionBuy.lua): the main addon's on-screen keyboard (Keyboard.lua)
--- over the window, with the last auction searches.
---
--- A real keyboard types into it too: letters, Backspace, Enter searches,
--- Escape closes. The window's frame takes the keys while the popup is up
--- (ns.AuctionWindow.SetKeyboard), so there is no edit box.
+-- Search editor for the Buy tab, with its own recent searches.
 --
 --   ns.AuctionKeyboard.Show(o)   o = { over = frame, text = the text to
 --                                start from, onSearch = fn(text),
@@ -21,6 +15,7 @@ local OWNER = "auction"
 
 local K = {}
 ns.AuctionKeyboard = K
+K.Prompts = Keyboard.Prompts
 
 local function Recents()
   ns.db.auctionSearches = ns.db.auctionSearches or {}
@@ -33,7 +28,7 @@ function K.Show(o)
     over = o.over,
     text = o.text,
     recents = Recents(),
-    setKeys = ns.AuctionWindow.SetKeyboard,
+    maxBytes = 64, -- AuctionHouseSearchBoxTemplate
     onSearch = o.onSearch,
     onClose = o.onClose,
   })

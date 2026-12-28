@@ -2,34 +2,12 @@ if select(2, ...).inactive then return end
 local _, ns = ...
 local L = ns.L
 
--- Searching the bags without a keyboard (docs/bags-window-plan.md, step 5).
---
--- The game has the search box and a button that puts the cursor into it
--- (GAMEPAD_MENU_LEFT, the touchpad / View button), but from there it wants a
--- real keyboard. Out of fights we take that press instead: our on-screen
--- keyboard (Keyboard.lua) stands beside the bags and writes into the box,
--- so the bags dim as you type. Square (or Cross on a last search, or the
--- search button again) ends it and puts the cursor on the first item
--- found; Circle ends it with the search as it was.
---
--- One search for bags and bank: the game keeps its search boxes in step
--- (BagSearch_OnTextChanged copies the text to the bank's box) and its
--- search is one for every container, so what is typed here dims the open
--- bank too. The search button opens the keyboard with the cursor in either
--- window.
---
--- The box never gets the focus from us, and we never take it away. Tried
--- first (2026-11-30): letting the game focus the box and calling
--- ClearFocus when done. The box's focus scripts switch the game's button
--- sets, and run from our code that left them tainted: the game's
--- SetPreferredGamepadInteractTarget() was blocked afterwards. Setting the
--- box's text is a plain widget call whose script only searches.
---
--- A click into the box with a mouse is the game's as ever (and closes our
--- keyboard); in a fight the search button is the game's too.
---
--- Quick filters (Usable, Junk, New) were offered and not wanted (user,
--- 2026-11-29).
+-- The bags already bind View to BagItemSearchBox:SetFocus(). Pass it
+-- through: calling SetFocus/ClearFocus ourselves would taint the controller
+-- bindings installed by ContainerFrameCombinedBagsMixin:SetUpSearchGamepad.
+-- The bank has a plain BankItemSearchBox without those bindings. Give it
+-- the same shortcut. BagSearch_OnTextChanged keeps the two in sync.
+-- The optional controller letter grid still writes to the bags as before.
 
 local Layout = ns.BagsLayout
 local Keyboard = ns.Keyboard
@@ -47,12 +25,23 @@ local MOVES = { PADDUP = true, PADDDOWN = true, PADDLEFT = true, PADDRIGHT = tru
 local KEPT = { PADDUP = true, PADDDOWN = true, PADDLEFT = true, PADDRIGHT = true,
   PAD1 = true, PAD2 = true, PAD3 = true, PAD4 = true }
 
-local function On()
-  return ns.db ~= nil and ns.db.bagKeyboard ~= false
-end
-
 local function Up()
   return Keyboard.Owner() == OWNER
+end
+
+local function BankBox()
+  local bank = _G.BankFrame
+  local search = _G.BankItemSearchBox or (bank and bank.BankItemSearchBox)
+  if bank and bank:IsShown() and search and search:IsVisible() then
+    return search
+  end
+end
+
+-- SmartNavigation can still point at an item while editing. It must not
+-- be transferred, mailed or listed when the player presses a search key.
+function ns.BagsSearchActive()
+  local bank = BankBox()
+  return Keyboard.IsShown() or box:HasFocus() or (bank and bank:HasFocus())
 end
 
 local function Recents()
@@ -124,7 +113,7 @@ local function CursorToFirst(fromBank)
 end
 
 ---------------------------------------------------------------------------
--- The presses
+-- Optional controller letter grid
 ---------------------------------------------------------------------------
 
 -- Where the options panel goes (BagsTweak.lua): left of the bag column,
@@ -139,7 +128,6 @@ local function Place(popup)
   end
   local column = _G.TradeCatBagBar
   local anchor = room > 0 and column and column:IsShown() and column or bags
-  popup:SetClampedToScreen(true)
   -- With the bank open the search goes for both windows, and the bank
   -- stands left of the bags: where the popup would lie over the bank's
   -- slots, it goes to the bank's foot instead, where no slots are (the
@@ -167,20 +155,12 @@ local function Close()
   end
 end
 
-local function CanOpen()
-  return On() and not InCombatLockdown() and bags:IsShown() and Layout.Usable()
-    and ns.GamepadUI ~= nil and ns.GamepadUI() and ns.UIFocused()
-    and not (box.HasFocus and box:HasFocus())
-end
-
-local function Open()
+local function Open(fromBank)
   local tweak = _G.TradeCatBagsTweak
   if tweak and tweak:IsShown() then
     tweak:Hide() -- the same place, and one thing at a time takes the controller
   end
   local before = box:GetText() or ""
-  local current = ns.NavButton()
-  local fromBank = current ~= nil and current.GetBankTabID ~= nil
   local letters = box.GetMaxLetters and box:GetMaxLetters() or 0
   Keyboard.Show({
     owner = OWNER,
@@ -208,16 +188,41 @@ end
 
 local repeatButton, repeatTimer
 
+local function SearchPress(button)
+  local bank = BankBox()
+  if bank and bank:HasFocus() then
+    if button == "PADLTRIGGER" or button == "PADRTRIGGER" then
+      bank:ClearFocus()
+      return false -- let the game switch windows
+    elseif button == SEARCH_BUTTON or button == "PAD1" or button == "PAD2" then
+      bank:ClearFocus()
+      return true
+    elseif button == "PAD3" then
+      bank:SetText("")
+      return true
+    end
+    return false
+  end
+  if button ~= SEARCH_BUTTON or box:HasFocus() or (GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus()) then
+    return false
+  end
+  local fromBank = bank and ns.UIFocused(BankFrame)
+  if ns.db.searchLetterKeys and bags:IsShown() and (fromBank or ns.UIFocused(bags)) then
+    Open(fromBank)
+    return Up()
+  elseif fromBank then
+    bank:SetFocus()
+    return bank:HasFocus()
+  end
+  return false -- the bags' own binding focuses the search box
+end
+
 local catcher = ns.CreateButtonCatcher(function(button)
-  if InCombatLockdown() then
+  if ns.CombatLocked() then
     return false
   end
   if not Up() then
-    if button == SEARCH_BUTTON and CanOpen() then
-      Open()
-      return Up()
-    end
-    return false
+    return SearchPress(button)
   end
   if button == SEARCH_BUTTON then
     Keyboard.Press("PAD3", false) -- the search button again: done
@@ -254,8 +259,9 @@ catcher:HookScript("OnHide", function()
 end)
 
 local function Refresh()
-  local want = bags:IsShown() and Layout.Usable() and not InCombatLockdown()
-  if not want then
+  local want = Layout.Usable() and not ns.CombatLocked()
+    and ((ns.db.searchLetterKeys and bags:IsShown()) or ns.BankIsOpen())
+  if not want or not bags:IsShown() or not ns.db.searchLetterKeys then
     Close()
   end
   if want ~= catcher:IsShown() then
@@ -265,6 +271,12 @@ end
 
 bags:HookScript("OnShow", Refresh)
 bags:HookScript("OnHide", Refresh)
+if BankFrame then
+  BankFrame:HookScript("OnShow", Refresh)
+  BankFrame:HookScript("OnHide", Refresh)
+end
+ns.On("BANKFRAME_OPENED", Refresh)
+ns.On("BANKFRAME_CLOSED", Refresh)
 -- A press can't be passed on in a fight: the search is the game's alone there.
 ns.On("PLAYER_REGEN_DISABLED", function()
   Close()
@@ -283,6 +295,6 @@ function ns.BagsSearchKeyboardShown()
 end
 
 ns.RegisterSettingsSection(51.3, "", function(api)
-  api.Checkbox(ns.db, "bagKeyboard", true, L["On-screen keyboard for the bag search"],
-    L["When the cursor goes into the bags' search box, a keyboard for the controller opens beside the bags, with your last searches. The bags filter as you type."])
+  api.Checkbox(ns.db, "searchLetterKeys", Keyboard.DEFAULT_LETTER_KEYS, L["Show controller letter keys for searches"],
+    L["Show a letter grid for bags, bank, character inventory and auction searches. Turn it off to type directly with your input method."], Refresh)
 end, "bags")

@@ -37,8 +37,9 @@ end
 local paused = boot(true)
 assert(paused.NS.inactive and not paused.NS.AuctionWindow and not paused.NS.Market)
 print('PASS: no duplicate UI when Controller Companion is loaded')
-for _, suite in ipairs({'trading', 'market', 'tooltips', 'shading'}) do
+for _, suite in ipairs({'trading', 'market', 'tooltips', 'shading', 'search'}) do
   local env = boot(false)
+  if suite == 'search' then env.TradeCatDB = {bagKeyboard = true} end -- pre-upgrade default
   env.fire('ADDON_LOADED', 'TradeCat')
   env.fire('PLAYER_LOGIN')
   run(env, 'tests/' .. suite .. '.lua')

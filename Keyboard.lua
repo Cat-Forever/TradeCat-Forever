@@ -2,21 +2,15 @@ if select(2, ...).inactive then return end
 local _, ns = ...
 local L = ns.L
 
--- Typing without a keyboard: a popup of our own with the text on top, under
--- it the last searches, under those the letters. The auction house window's
--- Buy tab uses it (TradeCat_Auction/AuctionKeyboard.lua), and the
--- bags' search box (BagsSearch.lua).
+-- A focused search EditBox, recent searches and optional controller keys.
+-- Let the client handle editing, paste and IME composition. The caller
+-- still routes controller buttons here while the popup is visible.
 --
 --   D-pad      move the cursor (held, it keeps moving)
---   Cross      type the letter, or search for the recent search under the
---              cursor
+--   Cross      search the field or the selected recent, or type a letter
 --   Triangle   delete the last letter
 --   Square     search for the text
 --   Circle     close, the search as it was
---
--- Searches don't mind upper and lower case, so there is one set of
--- letters. The popup takes no input itself: its user hands it the presses
--- (ns.Keyboard.Press).
 --
 --   ns.Keyboard.Show(o)   o = {
 --       owner     who shows it (ns.Keyboard.Owner() tells them apart)
@@ -27,14 +21,13 @@ local L = ns.L
 --       skin      "dialog" (the default) or "tooltip", the bag column's border
 --       text      the text to start from
 --       maxLength the most letters (40)
+--       maxBytes  additional byte limit (auction house)
 --       recents   the list of last searches to show and add to, or none
---       setKeys   fn(keys or nil): for a real keyboard, keys.Char(letter)
---                 and keys.Key(key) while the popup is up
 --       onChange  fn(text) after each letter
 --       onSearch  fn(text)
 --       onClose   fn() }
 --   ns.Keyboard.Hide() / IsShown() / Owner()
---   ns.Keyboard.SetText(text)             typed elsewhere meanwhile
+--   ns.Keyboard.Prompts()                 buttons for the window's footer
 --   ns.Keyboard.Press(button, held)       true: it is up and took it
 --   ns.Keyboard.Remember(text, recents)   adds text to a list of searches
 
@@ -44,12 +37,13 @@ local RECENTS_SHOWN, RECENTS_KEPT = 5, 15
 local MAX_LENGTH = 40
 
 -- QWERTY, or QWERTZ with the umlauts for German clients.
+local locale = GetLocale()
 local LETTERS = {
   { "q", "w", "e", "r", "t", "y", "u", "i", "o", "p" },
   { "a", "s", "d", "f", "g", "h", "j", "k", "l", "'" },
   { "z", "x", "c", "v", "b", "n", "m", "-", ":", "." },
 }
-if GetLocale() == "deDE" then
+if locale == "deDE" then
   LETTERS = {
     { "q", "w", "e", "r", "t", "z", "u", "i", "o", "p", "ü" },
     { "a", "s", "d", "f", "g", "h", "j", "k", "l", "ö", "ä" },
@@ -61,6 +55,15 @@ local WIDTH_KEYS = COLUMNS * KEY + (COLUMNS - 1) * KEY_GAP
 
 local K = {}
 ns.Keyboard = K
+
+-- The old bagKeyboard flag defaulted to true, including on Chinese clients.
+-- Don't carry that default over to the new, shared preference.
+K.DEFAULT_LETTER_KEYS = locale ~= "zhCN" and locale ~= "zhTW"
+ns.OnInit(function()
+  if ns.db.searchLetterKeys == nil then
+    ns.db.searchLetterKeys = K.DEFAULT_LETTER_KEYS and ns.db.bagKeyboard ~= false
+  end
+end)
 
 local popup = CreateFrame("Frame", "TradeCatKeyboard", UIParent)
 
@@ -74,13 +77,13 @@ for _, style in ipairs({ "dialog", "tooltip" }) do
   frame:Hide()
   skins[style] = { frame = frame, insets = styleInsets }
 end
-local insets = skins.dialog.insets
 -- The text and the keys, above either look.
 local content = CreateFrame("Frame", nil, popup)
 content:SetAllPoints()
 content:SetFrameLevel(popup:GetFrameLevel() + 10)
 popup:SetFrameStrata("FULLSCREEN_DIALOG")
 popup:SetToplevel(true)
+popup:SetClampedToScreen(true)
 popup:EnableMouse(true)
 popup:Hide()
 
@@ -93,24 +96,32 @@ dimTexture:SetAllPoints()
 dimTexture:SetColorTexture(0, 0, 0, 0.6)
 
 local PAD = 14
-local left, top = insets.left + PAD, insets.top + PAD -- set again on each show
 
--- The text, in a box like the game's search boxes.
-local box = CreateFrame("Frame", nil, content)
+local box = CreateFrame("EditBox", "TradeCatSearchEditBox", content)
+box:SetAutoFocus(false)
+box:EnableMouse(true)
+box:SetFontObject("GameFontHighlight")
+box:SetTextInsets(20, 8, 0, 0)
 box:SetHeight(26)
-box:SetPoint("TOPLEFT", left, -top)
 box:SetWidth(WIDTH_KEYS)
-local boxBack = box:CreateTexture(nil, "BACKGROUND")
-boxBack:SetAllPoints()
-boxBack:SetColorTexture(0, 0, 0, 0.5)
-local boxText = box:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-boxText:SetPoint("LEFT", 8, 0)
-boxText:SetPoint("RIGHT", -8, 0)
-boxText:SetJustifyH("LEFT")
-boxText:SetWordWrap(false)
+ns.CreatePill(box)
+local icon = box:CreateTexture(nil, "ARTWORK")
+icon:SetSize(12, 12)
+icon:SetPoint("LEFT", 2, -1)
+if ns.AtlasExists("common-search-magnifyingglass") then
+  icon:SetAtlas("common-search-magnifyingglass")
+else
+  icon:SetTexture("Interface\\Common\\UI-Searchbox-Icon")
+end
+local recentTitle = content:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+recentTitle:SetText(L["Recent searches"])
+local hint = content:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+local HINT_GLYPH = 24
+local grid = CreateFrame("Frame", nil, content)
+grid:SetAllPoints()
 
-local function CreateCell(width, height)
-  local cell = CreateFrame("Frame", nil, content)
+local function CreateCell(parent, width, height, kind)
+  local cell = CreateFrame(kind or "Frame", nil, parent)
   cell:SetSize(width, height)
   cell.back = cell:CreateTexture(nil, "BACKGROUND")
   cell.back:SetAllPoints()
@@ -124,13 +135,12 @@ local function CreateCell(width, height)
   return cell
 end
 
--- The rows the cursor moves through, top to bottom: each a list of cells.
---   { kind = "recent", cells = { cell } }, ..., { kind = "keys", cells = ... },
---   the last: space, delete, search
+-- Without the letter grid, the input itself is the first controller row.
 local recentCells, keyRows, bottomCells = {}, {}, {}
 
 for i = 1, RECENTS_SHOWN do
-  local cell = CreateCell(WIDTH_KEYS, RECENT_ROW)
+  local cell = CreateCell(content, WIDTH_KEYS, RECENT_ROW, "Button")
+  cell:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
   cell.back:Hide()
   cell.text:ClearAllPoints()
   cell.text:SetPoint("LEFT", 8, 0)
@@ -144,7 +154,7 @@ end
 for r, letters in ipairs(LETTERS) do
   keyRows[r] = {}
   for c, letter in ipairs(letters) do
-    local cell = CreateCell(KEY, KEY)
+    local cell = CreateCell(grid, KEY, KEY)
     cell.text:SetText(letter)
     cell.letter = letter
     keyRows[r][c] = cell
@@ -153,22 +163,20 @@ end
 
 local BOTTOM = {
   { action = "space", label = L["Space"], glyph = nil },
-  { action = "delete", label = _G.DELETE or "Delete", glyph = "PAD4" },
+  { action = "delete", label = _G.DELETE or L["Delete"], glyph = "PAD4" },
   { action = "search", label = _G.SEARCH or "Search", glyph = "PAD3" },
 }
 local bottomWidth = (WIDTH_KEYS - 2 * KEY_GAP) / #BOTTOM
 for i, entry in ipairs(BOTTOM) do
-  local cell = CreateCell(bottomWidth, KEY)
+  local cell = CreateCell(grid, bottomWidth, KEY)
   cell.action = entry.action
   cell.label, cell.glyph = entry.label, entry.glyph
   bottomCells[i] = cell
 end
 
 local state = {} -- the options of K.Show
-local text = ""
 local row, column = 1, 1
 local rows = {} -- built on show: the cell lists in view
-local keys = {} -- what a real keyboard does: Char, Key (below)
 
 local NO_RECENTS = {}
 
@@ -197,12 +205,23 @@ local function Layout()
   for _, other in pairs(skins) do
     other.frame:SetShown(other == skin)
   end
-  insets = skin.insets
-  left, top = insets.left + PAD, insets.top + PAD
+  local insets = skin.insets
+  local left, top = insets.left + PAD, insets.top + PAD
   box:ClearAllPoints()
   box:SetPoint("TOPLEFT", left, -top)
   local y = top + 26 + 10
+  grid:SetShown(state.letters)
+  hint:SetShown(not state.letters)
+  if not state.letters then
+    -- A on the field submits it; Down moves to the most recent search.
+    table.insert(rows, { box })
+  end
   local recents = Recents()
+  recentTitle:SetShown(#recents > 0)
+  if #recents > 0 then
+    recentTitle:SetPoint("TOPLEFT", left, -y)
+    y = y + RECENT_ROW
+  end
   for i, cell in ipairs(recentCells) do
     local recent = recents[i]
     cell:SetShown(recent ~= nil)
@@ -215,8 +234,19 @@ local function Layout()
       table.insert(rows, { cell })
     end
   end
-  if #rows > 0 then
+  if #recents > 0 then
     y = y + 8
+  end
+  if not state.letters then
+    -- Match the window footer and the active controller on each open.
+    local labels = {}
+    for i, prompt in ipairs(K.Prompts()) do
+      labels[i] = ns.KeyGlyph(prompt[1], HINT_GLYPH) .. " " .. prompt[2]
+    end
+    hint:SetText(table.concat(labels, "    "))
+    hint:SetPoint("TOP", 0, -y)
+    popup:SetSize(WIDTH_KEYS + 2 * left, y + HINT_GLYPH + insets.bottom + PAD)
+    return
   end
   for _, cells in ipairs(keyRows) do
     for c, cell in ipairs(cells) do
@@ -237,22 +267,28 @@ local function Layout()
 end
 
 local function Draw()
-  boxText:SetText(text .. "|cffffd100_|r")
   row = math.max(1, math.min(row, #rows))
   column = math.max(1, math.min(column, #rows[row]))
   for r, cells in ipairs(rows) do
     for c, cell in ipairs(cells) do
-      cell.selection:SetShown(r == row and c == column)
+      if cell ~= box then
+        cell.selection:SetShown(r == row and c == column)
+      end
     end
   end
 end
 
 function K.Show(o)
+  popup:Hide()
   wipe(state)
   for key, value in pairs(o) do
     state[key] = value
   end
-  text = o.text or ""
+  state.letters = ns.db.searchLetterKeys
+  local maxLength = state.maxLength or MAX_LENGTH
+  box:SetMaxLetters(maxLength)
+  box:SetMaxBytes(state.maxBytes or 4 * maxLength)
+  box:SetText(o.text or "")
   -- At the size of the window it is shown over; over none, at the size
   -- of our boxes (WindowScale.lua).
   local over = state.over or UIParent
@@ -268,25 +304,19 @@ function K.Show(o)
   dim:ClearAllPoints()
   dim:SetAllPoints(over)
   dim:SetShown(over ~= UIParent and state.dim ~= false)
-  -- The cursor starts on the letters: the first key of the first key row.
-  row, column = #rows - #keyRows, 1
+  row, column = state.letters and #rows - #keyRows or 1, 1
   popup:Show()
-  if state.setKeys then
-    state.setKeys(keys)
+  box:SetFocus()
+  if state.letters then
+    box:SetCursorPosition(#box:GetText())
+  else
+    box:HighlightText()
   end
   Draw()
 end
 
 function K.Owner()
   return popup:IsShown() and state.owner or nil
-end
-
--- The text was changed elsewhere (a real keyboard in an edit box).
-function K.SetText(new)
-  text = new or ""
-  if popup:IsShown() then
-    Draw()
-  end
 end
 
 function K.Hide()
@@ -297,11 +327,21 @@ function K.IsShown()
   return popup:IsShown()
 end
 
+function K.Prompts()
+  local prompts = {
+    { "PAD1", state.letters and L["Select"] or L["Search"] },
+    { "PAD4", _G.DELETE or L["Delete"] },
+    { "PAD2", _G.CANCEL or L["Cancel"] },
+  }
+  if state.letters then
+    table.insert(prompts, 3, { "PAD3", L["Search"] })
+  end
+  return prompts
+end
+
 popup:SetScript("OnHide", function()
   dim:Hide()
-  if state.setKeys then
-    state.setKeys(nil)
-  end
+  box:ClearFocus()
 end)
 
 local function Close()
@@ -311,8 +351,17 @@ local function Close()
   end
 end
 
+-- Never rewrite the edit buffer while the IME is composing. Exclude game
+-- escape codes and pasted control characters from queries and labels.
+local function Text()
+  return (box:GetText():gsub("[|%c]", ""))
+end
+
 local function Search(search)
-  search = strtrim(search or text)
+  if not popup:IsShown() or box:IsInIMECompositionMode() then
+    return
+  end
+  search = strtrim(search or Text())
   K.Remember(search, state.recents)
   popup:Hide()
   if state.onSearch then
@@ -320,24 +369,49 @@ local function Search(search)
   end
 end
 
-local function Changed()
-  if state.onChange then
-    state.onChange(text)
-  end
+for _, cell in ipairs(recentCells) do
+  cell:SetScript("OnClick", function(self)
+    Search(self.value)
+  end)
 end
 
-local function Type(letter)
-  if strlenutf8(text) >= (state.maxLength or MAX_LENGTH) then
-    PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_OFF)
+box:SetScript("OnTextChanged", function(self)
+  if not popup:IsShown() or self:IsInIMECompositionMode() then
     return
   end
-  text = text .. letter
+  if not state.letters then
+    row = 1
+    Draw()
+  end
+  if state.onChange then
+    state.onChange(Text())
+  end
+end)
+
+box:SetScript("OnEnterPressed", function()
+  Search()
+end)
+
+box:SetScript("OnEscapePressed", function(self)
+  if popup:IsShown() and not self:IsInIMECompositionMode() then
+    Close()
+  end
+end)
+
+box:SetScript("OnEditFocusLost", function()
+  if popup:IsShown() then
+    Close()
+  end
+end)
+
+local function Type(letter)
+  box:Insert(letter)
   PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
-  Changed()
 end
 
--- The last letter off, whole (umlauts are two bytes).
+-- Controller delete removes a whole UTF-8 character, not just its last byte.
 local function Delete()
+  local text = box:GetText()
   if text == "" then
     PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_OFF)
     return
@@ -346,35 +420,8 @@ local function Delete()
   while cut > 1 and text:byte(cut) >= 128 and text:byte(cut) < 192 do
     cut = cut - 1
   end
-  text = text:sub(1, cut - 1)
+  box:SetText(text:sub(1, cut - 1))
   PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
-  Changed()
-end
-
--- Typed on a real keyboard.
-
-function keys.Char(typed)
-  -- (no "|": it starts the game's escape codes; no leading or double space)
-  -- Nor what Backspace, Enter and Escape send as a letter here.
-  local byte = typed:byte() or 0
-  if byte < 32 or byte == 127 or typed == "|" or (typed == " " and (text == "" or text:sub(-1) == " ")) then
-    return
-  end
-  Type(typed)
-  boxText:SetText(text .. "|cffffd100_|r")
-end
-
-function keys.Key(key)
-  if key == "BACKSPACE" then
-    Delete()
-    boxText:SetText(text .. "|cffffd100_|r")
-  elseif key == "ENTER" then
-    PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
-    Search()
-  elseif key == "ESCAPE" then
-    PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_OFF)
-    Close()
-  end
 end
 
 -- The same place in a row of another width (3 wide under 10 or 11).
@@ -388,6 +435,9 @@ end
 function K.Press(button, held)
   if not popup:IsShown() then
     return false
+  end
+  if box:IsInIMECompositionMode() and button ~= "PAD2" then
+    return true
   end
   if button == "PADDUP" or button == "PADDDOWN" then
     local to = row + (button == "PADDUP" and -1 or 1)
@@ -414,6 +464,7 @@ function K.Press(button, held)
     elseif cell.letter then
       Type(cell.letter)
     elseif cell.action == "space" then
+      local text = box:GetText()
       if text ~= "" and text:sub(-1) ~= " " then
         Type(" ")
       end

@@ -12,7 +12,7 @@ local L = ns.L
 --                    as Blizzard's list) and search; again: let go of it.
 --                    On a column header: sort by it, again: the other way.
 --                    On the three lines above the categories: Search opens
---                    the on-screen keyboard (AuctionKeyboard.lua), Filter
+--                    the search editor (AuctionKeyboard.lua), Filter
 --                    the filters (AuctionFilters.lua), Favorites lists
 --                    your favourites
 --   Triangle         on a result: favourite on / off (the star, kept by the
@@ -200,6 +200,10 @@ local function PickSpecial(special)
         searchText, favorites = text, false
         Search()
       end,
+      onClose = function()
+        dirty = true
+        Window.Render()
+      end,
     })
   elseif special == "filters" then
     Filters.Show({
@@ -311,6 +315,19 @@ local function EnsureRows()
     row.active:SetAllPoints()
     row.active:SetColorTexture(1, 0.82, 0, 0.18)
     row.active:Hide()
+    if i == 1 then
+      -- The first visible row is reused for categories when scrolled.
+      row.search = CreateFrame("Button", "TradeCatAuctionSearchButton", row)
+      row.search:SetAllPoints()
+      row.search:SetScript("OnClick", function()
+        if not InCombatLockdown() and not PopupShown() then
+          zone, categoryIndex = "categories", 1
+          PickSpecial("search")
+          dirty = true
+          Window.Render()
+        end
+      end)
+    end
     categoryRows[i] = row
   end
   local top = PADDING + HEADER_HEIGHT + 2
@@ -452,6 +469,9 @@ local function Draw()
     local index = categoryOffset + i
     local entry = i <= categoryVisible and entries[index]
     row:SetShown(entry and true or false)
+    if row.search then
+      row.search:SetShown(entry and entry.special == "search")
+    end
     if entry then
       local picked, depth, text
       local active
@@ -786,12 +806,7 @@ local function Prompts()
     return detail.Prompts()
   end
   if Keyboard.IsShown() then
-    return {
-      { "PAD1", L["Select"] },
-      { "PAD4", _G.DELETE or "Delete" },
-      { "PAD3", SEARCH_LABEL },
-      { "PAD2", _G.CLOSE or "Close" },
-    }
+    return Keyboard.Prompts()
   elseif Filters.IsShown() then
     return Filters.Prompts()
   end

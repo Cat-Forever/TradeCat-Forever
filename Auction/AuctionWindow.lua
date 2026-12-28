@@ -648,37 +648,6 @@ pcall(window.EnableGamePadButton, window, false)
 pcall(window.EnableGamePadStick, window, false)
 
 ---------------------------------------------------------------------------
--- A real keyboard, while something of ours is typed into
----------------------------------------------------------------------------
-
--- The window's own frame takes the keys (no edit box, no keyboard focus
--- taken from the game): typed letters and the keys pressed go to the
--- handler, nothing gets through to the game's bindings meanwhile.
---   ns.AuctionWindow.SetKeyboard(handler)   handler = { Char = fn(text),
---       Key = fn(key) }; nil: the keys are the game's again
-local typing
-
-function ns.AuctionWindow.SetKeyboard(handler)
-  typing = handler
-  window:EnableKeyboard(handler ~= nil)
-end
-
-window:SetScript("OnChar", function(_, text)
-  if typing and typing.Char then
-    typing.Char(text)
-    Render()
-  end
-end)
-window:SetScript("OnKeyDown", function(_, key)
-  -- (controller buttons have their own handler above)
-  if typing and typing.Key and not key:find("^PAD") then
-    typing.Key(key)
-    Render()
-  end
-end)
-window:EnableKeyboard(false)
-
----------------------------------------------------------------------------
 -- Showing and hiding
 ---------------------------------------------------------------------------
 
@@ -850,7 +819,6 @@ window:SetScript("OnHide", function()
   heldKey, swapSince, swapReady, keptTrigger = nil, nil, false, nil
   EndPageHold()
   holdHint:EndHold()
-  ns.AuctionWindow.SetKeyboard(nil)
   ns.AuctionWindow.HideTooltip()
   SyncPage()
   SyncBlizzard(false)
