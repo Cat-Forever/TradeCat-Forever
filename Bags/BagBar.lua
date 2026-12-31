@@ -28,8 +28,8 @@ local _, ns = ...
 -- opens it while the bag is held (to drop it into a bag slot). Neither
 -- changes the kept choice; the column folds again afterwards.
 --
--- The column's background and the fold button are ours and live on
--- UIParent: an addon frame inside the bag window gets collected by the
+-- The column's background and the fold button's input target live on
+-- UIParent: an addon Button inside the bag window gets collected by the
 -- controller cursor and taints its navigation (see BagSort.lua). The fold
 -- button is reached through jump overrides only, and Blizzard's bag footer
 -- would swallow Cross on it, so a frame with controller input catches Cross
@@ -66,26 +66,93 @@ local ARROW_OPEN, ARROW_FOLDED = math.pi, 0 -- "bag-arrow" points left unrotated
 local GamepadUI = ns.GamepadUI
 
 local bags = ContainerFrameCombinedBags
+local Layout = ns.BagsLayout
 
 -- For BagSort.lua, which works without the bag column too, so these are set
 -- before this file may stop below.
 ns.BagHeader = { width = HEADER_WIDTH, height = HEADER_HEIGHT, top = HEADER_TOP, spacing = HEADER_SPACING, left = FOLD_LEFT }
 
--- A header button gets the bags' scale and is drawn above them. The bags are
--- a "toplevel" frame that raises itself (and its children) over time, so a
--- higher frame level in the same strata got covered by their see-through
--- background and the button looked dark. One strata up stays above them.
-local STRATA_ABOVE = {
-  BACKGROUND = "LOW", LOW = "MEDIUM", MEDIUM = "HIGH", HIGH = "DIALOG",
-  DIALOG = "FULLSCREEN", FULLSCREEN = "FULLSCREEN_DIALOG", FULLSCREEN_DIALOG = "TOOLTIP",
-}
+local function SetLayer(frame, strata, level)
+  if frame:GetFrameStrata() ~= strata then
+    frame:SetFrameStrata(strata)
+  end
+  if frame:GetFrameLevel() ~= level then
+    frame:SetFrameLevel(level)
+  end
+end
 
--- over: another toplevel window to do the same for (BagSort.lua's badge on
--- the bank's Clean Up button), else the bags.
-function ns.RaiseAboveBags(frame, over)
-  over = over or bags
-  frame:SetScale(over:GetEffectiveScale() / UIParent:GetEffectiveScale())
-  frame:SetFrameStrata(STRATA_ABOVE[over:GetFrameStrata()] or "HIGH")
+-- The legend extension and bank badge sit just over their native controls.
+-- A header's transparent input target sits exactly on its own artwork.
+function ns.MatchBagOverlay(frame, owner, offset)
+  local scale = owner:GetEffectiveScale() / UIParent:GetEffectiveScale()
+  if math.abs(frame:GetScale() - scale) > 0.0005 then
+    frame:SetScale(scale)
+  end
+  SetLayer(frame, owner:GetFrameStrata(), owner:GetFrameLevel() + (offset or 1))
+end
+
+-- A UIParent button can render behind the bags even at the same level as
+-- their search box. Draw everything on a non-interactive child of the bags,
+-- like BagsLayout's labels. Only the mouse/controller target lives outside.
+function ns.CreateBagHeaderButton(name, iconPath, up, down)
+  local face = CreateFrame("Frame", nil, bags)
+  face:SetSize(HEADER_WIDTH, HEADER_HEIGHT)
+  face:SetFrameLevel(bags:GetFrameLevel() + 20)
+  face:EnableMouse(false)
+  face:Hide()
+
+  local button = CreateFrame("Button", name, UIParent)
+  button:RegisterForClicks("LeftButtonUp")
+  button:SetAllPoints(face)
+  button:Hide()
+
+  if iconPath then
+    up, down = "common-button-square-gray-up", "common-button-square-gray-down"
+    local icon = face:CreateTexture(nil, "ARTWORK")
+    icon:SetPoint("CENTER")
+    icon:SetSize(HEADER_HEIGHT - 10, HEADER_HEIGHT - 10)
+    icon:SetTexture(iconPath)
+    icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+  end
+  local art = face:CreateTexture(nil, "BACKGROUND")
+  art:SetAllPoints()
+  local hasArt = ns.AtlasExists(up)
+  art:SetShown(hasArt)
+  if not ns.AtlasExists(down) then
+    down = up
+  end
+
+  local highlight = face:CreateTexture(nil, "OVERLAY")
+  highlight:SetTexture("Interface\\Buttons\\ButtonHilight-Square")
+  highlight:SetBlendMode("ADD")
+  highlight:SetSize(24, 23)
+  highlight:SetPoint("CENTER")
+  highlight:Hide()
+
+  local pressed
+  local function Sync(self)
+    ns.MatchBagOverlay(self, face, 0)
+    local pushed = self:GetButtonState() == "PUSHED" -- mouse or R3 hold
+    if hasArt and pushed ~= pressed then
+      pressed = pushed
+      art:SetAtlas(pushed and down or up)
+    end
+  end
+  button:SetScript("OnShow", function(self)
+    face:Show()
+    Sync(self)
+  end)
+  button:SetScript("OnUpdate", Sync)
+  button:SetScript("OnHide", function()
+    highlight:Hide()
+    face:Hide()
+  end)
+  button:SetScript("OnEnter", function() highlight:Show() end)
+  button:SetScript("OnLeave", function(self, ...)
+    highlight:Hide()
+    GameTooltip_Hide(self, ...)
+  end)
+  return button, face
 end
 
 -- The panels beside the bags (the bag column, BagsTweak.lua's options) sit
@@ -106,15 +173,8 @@ function ns.MatchBagsLayer(frame)
   if first and first.GetFrameLevel then
     level = math.max(level, first:GetFrameLevel() - 1)
   end
-  if frame:GetFrameStrata() ~= strata then
-    frame:SetFrameStrata(strata)
-  end
-  if frame:GetFrameLevel() ~= level then
-    frame:SetFrameLevel(level)
-  end
+  SetLayer(frame, strata, level)
 end
-
-local Layout = ns.BagsLayout
 
 if not bags or not GamepadBagBar or not Layout then
   return
@@ -179,76 +239,36 @@ panel:SetScript("OnUpdate", ns.MatchBagsLayer)
 -- Fold button
 ---------------------------------------------------------------------------
 
-local fold = CreateFrame("Button", "TradeCatBagFoldButton", UIParent)
-fold:SetSize(HEADER_WIDTH, HEADER_HEIGHT)
-fold:RegisterForClicks("LeftButtonUp")
-fold:Hide()
-fold:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
-
 -- The backpack's icon (as on Blizzard's backpack button) on the square
 -- gray button frame, with Blizzard's bag arrow in the corner: pointing right
 -- (into the window) folds the column, pointing left brings it out.
-local SQUARE_UP, SQUARE_DOWN = "common-button-square-gray-up", "common-button-square-gray-down"
-local BAG_ICON = "Interface\\Icons\\ui-hud-actionbar-bag"
-local ICON_INSET = 10
-
-local frameArt = fold:CreateTexture(nil, "BACKGROUND")
-frameArt:SetAllPoints()
-local hasFrame = ns.AtlasExists(SQUARE_UP)
-frameArt:SetShown(hasFrame)
-
-local icon = fold:CreateTexture(nil, "ARTWORK")
-icon:SetPoint("CENTER")
-icon:SetSize(HEADER_HEIGHT - ICON_INSET, HEADER_HEIGHT - ICON_INSET)
-icon:SetTexture(BAG_ICON)
-icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-
-local arrow = fold:CreateTexture(nil, "OVERLAY")
+local fold, foldFace = ns.CreateBagHeaderButton("TradeCatBagFoldButton", "Interface\\Icons\\ui-hud-actionbar-bag")
+local arrow = foldFace:CreateTexture(nil, "OVERLAY")
 -- A little smaller than the R3 glyph on BagSort.lua's button (18) and
 -- centred on the same spot as it, just inside the top right corner, so the
 -- two line up across the header.
 arrow:SetSize(15, 15)
-arrow:SetPoint("CENTER", fold, "TOPRIGHT", -5, -3)
+arrow:SetPoint("CENTER", foldFace, "TOPRIGHT", -5, -3)
 local hasArrow = ns.AtlasExists("bag-arrow")
 if hasArrow then
   arrow:SetAtlas("bag-arrow")
 end
 arrow:SetShown(hasArrow)
 
-local highlight = fold:GetHighlightTexture()
-highlight:ClearAllPoints()
-highlight:SetSize(24, 23)
-highlight:SetPoint("CENTER")
-
-local pressed = false
-
 local function UpdateIcon()
-  if hasFrame then
-    frameArt:SetAtlas(pressed and ns.AtlasExists(SQUARE_DOWN) and SQUARE_DOWN or SQUARE_UP)
-  end
   if hasArrow then
     arrow:SetRotation(Folded() and ARROW_FOLDED or ARROW_OPEN)
   end
 end
 
-fold:SetScript("OnMouseDown", function()
-  pressed = true
-  UpdateIcon()
-end)
-fold:SetScript("OnMouseUp", function()
-  pressed = false
-  UpdateIcon()
-end)
-
 local function MatchBags()
   panel:SetScale(bags:GetEffectiveScale() / UIParent:GetEffectiveScale())
   ns.MatchBagsLayer(panel)
-  ns.RaiseAboveBags(fold)
 end
 
 local function PlaceFold()
-  fold:ClearAllPoints()
-  fold:SetPoint("TOPLEFT", bags, "TOPLEFT", FOLD_LEFT, -HEADER_TOP)
+  foldFace:ClearAllPoints()
+  foldFace:SetPoint("TOPLEFT", bags, "TOPLEFT", FOLD_LEFT, -HEADER_TOP)
 end
 
 -- For BagSort.lua: the fold button when it shows, and how far the search
@@ -574,18 +594,18 @@ local function Current()
   return ns.NavButton()
 end
 
-fold:SetScript("OnEnter", function(self)
+local function ShowFoldTooltip(self)
   GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
   GameTooltip_SetTitle(GameTooltip, ns.L[Folded() and "Show bags" or "Hide bags"], HIGHLIGHT_FONT_COLOR)
   GameTooltip:Show()
-end)
-fold:SetScript("OnLeave", GameTooltip_Hide)
+end
+fold:HookScript("OnEnter", ShowFoldTooltip)
 
 fold:SetScript("OnClick", function(self)
   PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
   SetFolded(not Folded())
   if self:IsMouseOver() or Current() == self then
-    self:GetScript("OnEnter")(self)
+    ShowFoldTooltip(self)
   end
 end)
 
@@ -650,7 +670,7 @@ local function StartOnItem(current)
   return Current()
 end
 
-fold:SetScript("OnUpdate", function(self)
+fold:HookScript("OnUpdate", function(self)
   local current = Current()
   if current ~= lastSeen then
     current = StartOnItem(current)
@@ -682,7 +702,7 @@ fold:SetScript("OnUpdate", function(self)
   end
 end)
 
-fold:SetScript("OnHide", function()
+fold:HookScript("OnHide", function()
   catcher:Hide()
   lastSeen = nil -- the next opening comes from outside the bags
   -- The peeks are only checked while the bags are open (above): left set,
@@ -695,6 +715,19 @@ end)
 ---------------------------------------------------------------------------
 -- Settings
 ---------------------------------------------------------------------------
+
+-- Snapshot the actual client levels and opacity when checking a screenshot.
+ns.RegisterCommand("layer", "show bag header layers and alpha", function()
+  local function Describe(frame)
+    if not frame or not frame:IsVisible() then
+      return "-"
+    end
+    return ("%s:%d alpha=%.2f"):format(frame:GetFrameStrata(), frame:GetFrameLevel(), frame:GetEffectiveAlpha())
+  end
+  local row = Layout.rows[1]
+  ns.Print(("v%s bags=%s  header=%s"):format(ns.version, Describe(bags), Describe(foldFace)))
+  ns.Print(("search=%s  slot=%s"):format(Describe(BagItemSearchBox), Describe(row and row.buttons[1])))
+end, true)
 
 ns.RegisterCommand("bagbar", "the bag buttons' column left of the bags (fold|unfold; on|off turns the bags' layout on or off)", function(arg)
   arg = (arg or ""):lower()

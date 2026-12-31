@@ -26,7 +26,11 @@ function tick(dt)
 end
 C_AddOns={GetAddOnMetadata=function() return MockVersion end, IsAddOnLoaded=function() return false end}
 C_EventUtils={IsEventValid=function() return true end}
-C_Texture={GetAtlasInfo=function() return nil end}
+C_Texture={GetAtlasInfo=function(atlas)
+  if atlas:match('^bags%-button%-autosort%-') or atlas:match('^common%-button%-square%-gray%-') or atlas=='bag-arrow' then
+    return {}
+  end
+end}
 SlashCmdList={}; SOUNDKIT={}; UISpecialFrames={}; UIParentManagedFramePositions={}
 local function constants() return setmetatable({},{__index=function(t,k) local id=#t+1; t[id]=true;t[k]=id;return id end}) end
 Enum=setmetatable({},{__index=function(t,k) t[k]=constants();return t[k] end})
@@ -50,8 +54,10 @@ function methods:Show() if not self.shown then self.shown=true; if self.scripts.
 function methods:IsShown() return self.shown end
 methods.IsVisible=methods.IsShown
 function methods:SetShown(b) if b then self:Show() else self:Hide() end end
-function methods:GetEffectiveScale() return 1 end
-function methods:GetScale() return 1 end
+function methods:SetScale(scale) self.scale=scale end
+function methods:GetScale() return self.scale or 1 end
+function methods:GetEffectiveScale() return self:GetScale() * (self.parent and self.parent:GetEffectiveScale() or 1) end
+function methods:GetEffectiveAlpha() return 1 end
 function methods:GetWidth() return self.width or 760 end
 function methods:GetHeight() return self.height or 420 end
 function methods:GetSize() return self:GetWidth(),self:GetHeight() end
@@ -59,7 +65,13 @@ function methods:GetUnboundedStringWidth() return self:GetStringWidth() end
 function methods:GetStringHeight() return 14 end
 function methods:GetFont() return 'font',14 end
 function methods:GetNumPoints() return 1 end
-function methods:GetFrameStrata() return 'DIALOG' end
+function methods:SetFrameStrata(strata) self.strata=strata end
+function methods:GetFrameStrata() return self.strata or (self.parent and self.parent:GetFrameStrata()) or 'DIALOG' end
+function methods:EnableMouse(enabled) self.mouse=enabled end
+function methods:SetAtlas(atlas) self.atlas=atlas end
+function methods:GetAtlas() return self.atlas end
+function methods:SetButtonState(state) self.state=state end
+function methods:GetButtonState() return self.state or 'NORMAL' end
 function methods:GetText() return self.text or '' end
 function methods:SetText(text)
   self.text=text
@@ -104,6 +116,7 @@ local mt={__index=function(t,k) if methods[k] then return methods[k] end; if k:f
 objects={}
 function CreateFrame(kind,name,parent,template)
  local f=setmetatable({kind=kind,name=name,parent=parent,template=template,shown=true,scripts={}},mt)
+ if template=='InputIconTextureFrameTemplate' then f.BeginHold=nop;f.EndHold=nop end
  if name then _G[name]=f end
  objects[#objects+1]=f
  return f
@@ -178,8 +191,14 @@ function methods:SetHyperlink(link) self.numLines=1;self.itemLink=link end
 
 function methods:ClearAllPoints() self.anchor=nil;self.fullAnchor=nil end
 function methods:SetAllPoints(target) self.fullAnchor=target or self.parent;self.anchor={'ALL',self.fullAnchor} end
-function methods:SetFrameLevel(n) self.level=n end
-function methods:GetFrameLevel() return self.level or 10 end
+-- A raised window takes the frames in its own subtree with it.
+function methods:SetFrameLevel(n)
+  self.level=n
+  self.levelOffset=self.parent and n-self.parent:GetFrameLevel()
+end
+function methods:GetFrameLevel()
+  return self.levelOffset and self.parent:GetFrameLevel()+self.levelOffset or self.level or 10
+end
 
 
 -- Model the tooltip price line: a filter may consume it before default rendering.

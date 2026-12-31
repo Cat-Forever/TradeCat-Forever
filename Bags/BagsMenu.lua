@@ -493,12 +493,8 @@ local function UpdatePrompt()
     return
   end
   local container = legend.promptContainerFrame or legend
-  -- The legend's scale, and one strata above it: the legend belongs to the
-  -- bags, which raise themselves and their children over time, so a frame
-  -- level in the same strata ends up under it (as BagBar.lua's header
-  -- buttons found). On top, our section's edge lies over the legend's end
-  -- and the two read as one bar.
-  ns.RaiseAboveBags(prompt, container)
+  -- Keep the join over the legend's edge, but in the legend's own strata.
+  ns.MatchBagOverlay(prompt, container)
   prompt:SetHeight(container:GetHeight())
   -- At the legend's right end; at its left end where the screen ends.
   local right = container:GetRight() * container:GetEffectiveScale()

@@ -28,7 +28,7 @@ local L = ns.L
 -- the bags' item grid from every button inside the bag window, and reading
 -- an addon button's fields there taints the navigation code, which then
 -- refuses to move (the D-pad stopped working in the bags). So the button
--- lives on UIParent, drawn over the bags, and is reached only through jump
+-- lives on UIParent, over its art in the bags, and is reached only through jump
 -- overrides (Blizzard reaches the portrait button the same way): Up from the
 -- item under the button goes to it, Down from the button goes back, Left
 -- goes to BagBar.lua's fold button (or to the portrait when that's off).
@@ -37,7 +37,7 @@ local L = ns.L
 -- As big as BagBar.lua's fold button and placed from where that one sits
 -- (ns.BagHeader): right of the portrait, 34 down, 4 between buttons.
 local HEADER = ns.BagHeader
-local BUTTON_WIDTH, BUTTON_HEIGHT = HEADER.width, HEADER.height
+local BUTTON_WIDTH = HEADER.width
 local HEADER_LEFT, HEADER_TOP, HEADER_SPACING = HEADER.left, HEADER.top, HEADER.spacing
 
 local GamepadUI = ns.GamepadUI
@@ -47,15 +47,8 @@ if not bags then
   return
 end
 
-local button = CreateFrame("Button", "TradeCatBagSortButton", UIParent)
-button:SetSize(BUTTON_WIDTH, BUTTON_HEIGHT)
-button:SetNormalAtlas("bags-button-autosort-up")
-button:SetPushedAtlas("bags-button-autosort-down")
-button:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
-button:GetHighlightTexture():SetSize(24, 23)
-button:GetHighlightTexture():ClearAllPoints()
-button:GetHighlightTexture():SetPoint("CENTER")
-button:Hide()
+local button, face = ns.CreateBagHeaderButton("TradeCatBagSortButton", nil,
+  "bags-button-autosort-up", "bags-button-autosort-down")
 
 local HOLD_KEY = "PADRSTICK"
 local HOLD_TIME = 0.5 -- Blizzard's hold actions use the same
@@ -96,7 +89,7 @@ end
 
 button:SetScript("OnClick", Sort)
 
-button:SetScript("OnEnter", function(self)
+button:HookScript("OnEnter", function(self)
   GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
   GameTooltip_SetTitle(GameTooltip, BAG_CLEANUP_BAGS, HIGHLIGHT_FONT_COLOR)
   GameTooltip_AddNormalLine(GameTooltip, BAG_CLEANUP_BAGS_DESCRIPTION)
@@ -105,7 +98,6 @@ button:SetScript("OnEnter", function(self)
   end
   GameTooltip:Show()
 end)
-button:SetScript("OnLeave", GameTooltip_Hide)
 
 ---------------------------------------------------------------------------
 -- Cross on the button, R3 held anywhere in the bags
@@ -187,7 +179,7 @@ local function CreateHoldIcon(parent, corner)
   end
 end
 
-local holdIcon = CreateHoldIcon(button, button)
+local holdIcon = CreateHoldIcon(face, face)
 
 local function BadgeShown()
   return holdIcon ~= nil and HoldEnabled()
@@ -201,14 +193,16 @@ function ns.BagSortWidth()
   return BUTTON_WIDTH + HEADER_SPACING + (BadgeShown() and BADGE_ROOM or 0)
 end
 
--- The bank's Clean Up button gets its badge on a frame of ours on UIParent,
--- raised over the bank window like our bag button over the bags.
+-- Follow the bank's own Clean Up button, not a layer above the bank window.
 local bankBadge, bankHoldIcon
 if bankButton and C_Container.SortBank then
   bankBadge = CreateFrame("Frame", nil, UIParent)
   bankBadge:SetSize(1, 1)
   bankBadge:SetPoint("CENTER", bankButton)
   bankBadge:Hide()
+  bankBadge:SetScript("OnUpdate", function(self)
+    ns.MatchBagOverlay(self, bankButton)
+  end)
   bankHoldIcon = CreateHoldIcon(bankBadge, bankButton)
   if bankHoldIcon then
     bankHoldIcon:Show()
@@ -342,8 +336,8 @@ local function ButtonLeft()
 end
 
 local function PlaceButton()
-  button:ClearAllPoints()
-  button:SetPoint("TOPLEFT", bags, "TOPLEFT", ButtonLeft(), -HEADER_TOP)
+  face:ClearAllPoints()
+  face:SetPoint("TOPLEFT", bags, "TOPLEFT", ButtonLeft(), -HEADER_TOP)
 end
 
 -- Start the search box right of the buttons that show: BagBar.lua's fold
@@ -378,7 +372,6 @@ end
 local function Refresh()
   local show = bags:IsShown() and GamepadUI() and ns.db and ns.db.bagSortButton ~= false
   if show then
-    ns.RaiseAboveBags(button) -- same scale as the bags, drawn above them
     PlaceButton()
   end
   button:SetShown(show)
@@ -389,7 +382,7 @@ local function Refresh()
   if bankBadge then
     local badge = bankHold and bankHoldIcon ~= nil and bankButton:IsVisible()
     if badge then
-      ns.RaiseAboveBags(bankBadge, bank)
+      ns.MatchBagOverlay(bankBadge, bankButton)
     end
     bankBadge:SetShown(badge)
   end

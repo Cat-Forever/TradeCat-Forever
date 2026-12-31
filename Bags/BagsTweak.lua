@@ -485,29 +485,7 @@ local HEADER = ns.BagHeader
 local DIR = SMART_NAV_INPUT_DIRECTION
 local CROSS = "PAD1"
 
-local opener = CreateFrame("Button", "TradeCatBagLayoutButton", UIParent)
-opener:SetSize(HEADER.width, HEADER.height)
-opener:RegisterForClicks("LeftButtonUp")
-opener:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
-opener:GetHighlightTexture():SetSize(24, 23)
-opener:GetHighlightTexture():ClearAllPoints()
-opener:GetHighlightTexture():SetPoint("CENTER")
-opener:Hide()
-
-local openerFrame = opener:CreateTexture(nil, "BACKGROUND")
-openerFrame:SetAllPoints()
-if ns.AtlasExists("common-button-square-gray-up") then
-  openerFrame:SetAtlas("common-button-square-gray-up")
-else
-  openerFrame:Hide()
-end
-local openerIcon = opener:CreateTexture(nil, "ARTWORK")
-openerIcon:SetPoint("CENTER")
-openerIcon:SetSize(HEADER.height - 10, HEADER.height - 10)
--- Picked by eye from /tradecat icons gear (user, 2026-11-29); an item icon,
--- so without its border, like the bag on the fold button.
-openerIcon:SetTexture("Interface\\Icons\\Trade_Engineering")
-openerIcon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+local opener, face = ns.CreateBagHeaderButton("TradeCatBagLayoutButton", "Interface\\Icons\\Trade_Engineering")
 
 local function OpenerOn()
   return Layout.Usable() and bags:IsShown() and ns.GamepadUI()
@@ -744,9 +722,8 @@ end
 function ns.UpdateBagLayoutButton()
   local show = OpenerOn()
   if show then
-    ns.RaiseAboveBags(opener)
-    opener:ClearAllPoints()
-    opener:SetPoint("TOPLEFT", bags, "TOPLEFT", OpenerLeft(), -HEADER.top)
+    face:ClearAllPoints()
+    face:SetPoint("TOPLEFT", bags, "TOPLEFT", OpenerLeft(), -HEADER.top)
   end
   opener:SetShown(show)
   if ns.PlaceBagItemsButton then
@@ -755,12 +732,11 @@ function ns.UpdateBagLayoutButton()
   ns.LinkBagHeader()
 end
 
-opener:SetScript("OnEnter", function(self)
+opener:HookScript("OnEnter", function(self)
   GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
   GameTooltip_SetTitle(GameTooltip, L["Bag layout"], HIGHLIGHT_FONT_COLOR)
   GameTooltip:Show()
 end)
-opener:SetScript("OnLeave", GameTooltip_Hide)
 opener:SetScript("OnClick", function()
   if panel:IsShown() then
     panel:Hide()
@@ -783,13 +759,13 @@ local openerCatcher = ns.CreateButtonCatcher(function(button)
   return false
 end)
 
-opener:SetScript("OnUpdate", function()
+opener:HookScript("OnUpdate", function()
   local want = CursorOnOpener() and not InCombatLockdown() and not panel:IsShown()
   if want ~= openerCatcher:IsShown() and not openerCatcher.kept then
     openerCatcher:SetShown(want)
   end
 end)
-opener:SetScript("OnHide", function()
+opener:HookScript("OnHide", function()
   openerCatcher:Hide()
 end)
 

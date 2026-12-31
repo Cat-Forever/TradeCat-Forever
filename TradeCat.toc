@@ -2,7 +2,7 @@
 ## Title: |cffffca72TradeCat|r
 ## Notes: 手柄背包、拍卖行、邮箱和商人。按拍卖行或商人分别置灰，手动扫描并保存参考价。/tcat
 ## Author: TradeCat contributors; based on Controller Companion by fitzsimmons6
-## Version: 0.1.4
+## Version: 0.1.5
 ## X-License: MIT
 ## IconTexture: Interface\AddOns\TradeCat\Cat.tga
 ## SavedVariables: TradeCatDB, TradeCatPrices

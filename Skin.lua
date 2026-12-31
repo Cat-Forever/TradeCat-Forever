@@ -591,13 +591,17 @@ end
 -- text moved right by half the glyph's width, hidden while the button is
 -- disabled (FrameReformUtility.lua). Blizzard's function replaces the
 -- button's OnEnable and OnDisable scripts, which from addon code would taint
--- the button, so this is our own texture on a frame above the window
--- (ns.RaiseAboveBags with over, the window), anchored to the button's text.
+-- the button, so this is our own texture above the auction window or
+-- popup, anchored to the button's text.
 -- glyph:ShowOn(button, over) is cheap enough to call every frame;
 -- glyph:Hide() puts the text back.
 local GLYPH_HEIGHT_RATIO = 0.8
 local GLYPH_GAP = 3
 local LARGE_ATLAS_WIDTH, LARGE_ATLAS_HEIGHT, LARGE_PADDING = 76, 75, 5 -- as Blizzard's
+local STRATA_ABOVE = {
+  BACKGROUND = "LOW", LOW = "MEDIUM", MEDIUM = "HIGH", HIGH = "DIALOG",
+  DIALOG = "FULLSCREEN", FULLSCREEN = "FULLSCREEN_DIALOG", FULLSCREEN_DIALOG = "TOOLTIP",
+}
 
 function ns.CreateButtonGlyph(key)
   local glyph = CreateFrame("Frame", nil, UIParent)
@@ -628,8 +632,9 @@ function ns.CreateButtonGlyph(key)
     if shiftedText and shiftedText ~= text then
       PutTextBack()
     end
-    if ns.RaiseAboveBags and over then
-      ns.RaiseAboveBags(self, over)
+    if over then
+      self:SetScale(over:GetEffectiveScale() / UIParent:GetEffectiveScale())
+      self:SetFrameStrata(STRATA_ABOVE[over:GetFrameStrata()] or "HIGH")
     end
     local size = math.floor(button:GetHeight() * GLYPH_HEIGHT_RATIO)
     self:SetSize(size, size)

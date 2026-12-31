@@ -4,7 +4,7 @@
 
 《魔兽世界：无限》国服手柄交易插件。打开拍卖行或商人窗口，背包会标灰对方不收的物品。扫一次拍卖行，离开后也能在物品提示里比较商人单价和拍卖行单价。
 
-**v0.1.4** · 客户端 `1.60.1` / Interface `16001` · [安装](#安装与更新) · [按键](#按键速查) · [English](#english-quick-start) · [Credits](#credits)
+**v0.1.5** · 客户端 `1.60.1` / Interface `16001` · [安装](#安装与更新) · [按键](#按键速查) · [English](#english-quick-start) · [Credits](#credits)
 
 本项目基于 **[Controller Companion v2.1.0](https://www.curseforge.com/wow/addons/controllercompanion/files/10531630)**（作者 **fitzsimmons6**，MIT）修改，是独立维护的衍生版本，无需安装原插件。感谢原作者为手柄玩家做的工作！
 
